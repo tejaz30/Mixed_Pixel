@@ -102,11 +102,12 @@ class Trainer:
         if enable_tracking:
             experiment_name = config['experiment'].get('name', f"{model_type}_experiment")
             self.tracker = ExperimentTracker(
-                project=wandb_project,
-                name=experiment_name,
+                project_name=wandb_project,
+                experiment_name=experiment_name,
                 config=config,
-                mode=wandb_mode,
-                tags=[model_type, config['experiment'].get('id', 'unknown')]
+                tags=[model_type, config['experiment'].get('id', 'unknown')],
+                enabled=(wandb_mode != 'disabled'),
+                offline=(wandb_mode == 'offline')
             )
         
         # Components
