@@ -26,6 +26,7 @@ from data import ThermalImageDataset, get_train_transforms, get_val_transforms
 
 from .utils import set_seed, get_device, create_directories, count_parameters
 from .diagnostics import TrainingDiagnostics
+from utils.experiment_tracker import ExperimentTracker
 
 
 class EarlyStopping:
@@ -71,7 +72,10 @@ class Trainer:
         config: dict,
         model_type: str,
         enable_diagnostics: bool = False,
-        diagnostic_log_path: Optional[Path] = None
+        diagnostic_log_path: Optional[Path] = None,
+        enable_tracking: bool = True,
+        wandb_project: str = "mixed-pixel-detection",
+        wandb_mode: str = "online"
     ):
         """
         Initialize trainer.
@@ -81,6 +85,9 @@ class Trainer:
             model_type: 'kl_autoencoder' or 'vq_autoencoder'
             enable_diagnostics: Enable memory diagnostics
             diagnostic_log_path: Path for diagnostic log
+            enable_tracking: Enable W&B experiment tracking
+            wandb_project: W&B project name
+            wandb_mode: W&B mode ('online', 'offline', 'disabled')
         """
         self.config = config
         self.model_type = model_type
@@ -89,6 +96,18 @@ class Trainer:
         self._setup_reproducibility()
         self._setup_device()
         self._setup_directories()
+        
+        # Experiment tracker
+        self.tracker = None
+        if enable_tracking:
+            experiment_name = config['experiment'].get('name', f"{model_type}_experiment")
+            self.tracker = ExperimentTracker(
+                project=wandb_project,
+                name=experiment_name,
+                config=config,
+                mode=wandb_mode,
+                tags=[model_type, config['experiment'].get('id', 'unknown')]
+            )
         
         # Components
         self.model = self._create_model()
@@ -514,6 +533,17 @@ class Trainer:
             print(f"LR Scheduler: enabled (patience={self.config['training']['lr_scheduler']['patience']})")
         print("="*70)
         
+        # Log experiment metadata to W&B
+        if self.tracker:
+            self.tracker.log_git_info()
+            self.tracker.log_dataset_info(
+                name=self.config['data'].get('dataset_name', 'thermal_dataset'),
+                train_samples=len(self.train_loader.dataset),
+                val_samples=len(self.val_loader.dataset),
+                split_ratio=self.config['data'].get('train_ratio', 0.8)
+            )
+            self.tracker.log_model_info(self.model)
+        
         start_time = time.time()
         
         try:
@@ -540,6 +570,37 @@ class Trainer:
                     val_losses['total']
                 )
                 
+                # Log metrics to W&B
+                if self.tracker:
+                    metrics = {
+                        'epoch': self.current_epoch,
+                        'train/loss': train_losses['total'],
+                        'val/loss': val_losses['total'],
+                        'train/recon_loss': train_losses.get('reconstruction', 0),
+                        'val/recon_loss': val_losses.get('reconstruction', 0),
+                        'epoch_time': epoch_time,
+                        'learning_rate': self.optimizer.param_groups[0]['lr']
+                    }
+                    
+                    # Add KL-specific losses
+                    if 'kl_divergence' in train_losses:
+                        metrics['train/kl_loss'] = train_losses['kl_divergence']
+                        metrics['val/kl_loss'] = val_losses.get('kl_divergence', 0)
+                    
+                    # Add VQ-specific losses
+                    if 'vq_loss' in train_losses:
+                        metrics['train/vq_loss'] = train_losses['vq_loss']
+                        metrics['val/vq_loss'] = val_losses.get('vq_loss', 0)
+                    if 'commitment_loss' in train_losses:
+                        metrics['train/commitment_loss'] = train_losses['commitment_loss']
+                        metrics['val/commitment_loss'] = val_losses.get('commitment_loss', 0)
+                    if 'codebook_usage' in val_losses:
+                        metrics['val/codebook_usage'] = val_losses['codebook_usage']
+                    if 'perplexity' in val_losses:
+                        metrics['val/perplexity'] = val_losses['perplexity']
+                    
+                    self.tracker.log_metrics(metrics, step=self.current_epoch)
+                
                 # Log
                 log_str = f"Epoch {self.current_epoch:3d}/{self.config['training']['max_epochs']} | "
                 log_str += f"Train: {train_losses['total']:.6f} | "
@@ -556,10 +617,19 @@ class Trainer:
                     self.best_val_loss = val_losses['total']
                     self.best_epoch = self.current_epoch
                     self.save_best_model(self.current_epoch, self.best_val_loss)
+                    
+                    # Log best model update to W&B
+                    if self.tracker:
+                        self.tracker.log_metrics({
+                            'best_val_loss': self.best_val_loss,
+                            'best_epoch': self.best_epoch
+                        }, step=self.current_epoch)
                 
                 # Early stopping
                 if self.early_stopping and self.early_stopping(val_losses['total']):
                     print(f"\nEarly stopping at epoch {self.current_epoch}")
+                    if self.tracker:
+                        self.tracker.log_metrics({'early_stopped': True}, step=self.current_epoch)
                     break
                 
                 # Learning rate scheduling
@@ -573,6 +643,8 @@ class Trainer:
         except Exception as e:
             self.diagnostics.log(f"❌ Training failed: {type(e).__name__}: {str(e)}")
             self.diagnostics.save_report()
+            if self.tracker:
+                self.tracker.finish(exit_code=1)
             raise
         
         finally:
@@ -584,6 +656,16 @@ class Trainer:
         print(f"Total time: {total_time/60:.1f} minutes")
         print(f"Best validation loss: {self.best_val_loss:.6f} at epoch {self.best_epoch}")
         print("="*70)
+        
+        # Log final summary to W&B
+        if self.tracker:
+            self.tracker.log_metrics({
+                'summary/total_time_minutes': total_time / 60,
+                'summary/epochs_completed': self.current_epoch,
+                'summary/best_val_loss': self.best_val_loss,
+                'summary/best_epoch': self.best_epoch
+            })
+            self.tracker.finish(exit_code=0)
         
         return {
             'best_val_loss': self.best_val_loss,

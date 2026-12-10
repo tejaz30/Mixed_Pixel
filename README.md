@@ -71,11 +71,23 @@ See [`AGENTS.md`](AGENTS.md) for development guidelines and agent instructions.
 
 ## 📚 Documentation
 
+### Project Governance
 - **[AGENTS.md](AGENTS.md)** - Agent instructions and project governance
 - **[docs/CURRENT_STATE.md](docs/CURRENT_STATE.md)** - Current project state
 - **[docs/DECISIONS.md](docs/DECISIONS.md)** - Research decisions log
+- **[docs/TRACKING_GUIDE.md](docs/TRACKING_GUIDE.md)** - Experiment tracking guide
+
+### Scripts and Utilities
 - **[scripts/README.md](scripts/README.md)** - Utility scripts overview
-- **[.kiro/specs/](/.kiro/specs/)** - Experiment specifications
+- **[scripts/KAGGLE_QUICKSTART.md](scripts/KAGGLE_QUICKSTART.md)** - Kaggle workflow guide
+
+### Experiment Specifications
+- **[.kiro/specs/](/.kiro/specs/)** - Detailed experiment specifications
+
+### Research Records
+- **[research/EXPERIMENT_REGISTRY.md](research/EXPERIMENT_REGISTRY.md)** - All experiments index
+- **[research/RESEARCH_LOG.md](research/RESEARCH_LOG.md)** - Research diary
+- **[research/LITERATURE_NOTES.md](research/LITERATURE_NOTES.md)** - Literature review
 
 ---
 
@@ -94,12 +106,62 @@ See [`AGENTS.md`](AGENTS.md) for development guidelines and agent instructions.
 ### Requirements
 - Python 3.8+
 - PyTorch
+- Weights & Biases (W&B) for experiment tracking
 - See `requirements.txt` for full dependencies
 
 ### Installation
 ```bash
 pip install -r requirements.txt
+
+# Login to W&B (first time only)
+wandb login
 ```
+
+### Experiment Tracking
+
+This project uses **Weights & Biases** for automated experiment tracking. Every training run automatically logs:
+- Configuration and hyperparameters
+- Training/validation metrics per epoch
+- Git commit and branch
+- Model architecture
+- Best checkpoints
+
+**Quick Start:**
+```bash
+# Training with tracking (default)
+python scripts/train_kl.py --config configs/experiment1/kl_autoencoder.yaml
+
+# View results at: https://wandb.ai/your-username/mixed-pixel-detection
+```
+
+**Offline Mode** (for environments without internet):
+```python
+tracker = ExperimentTracker(mode="offline")
+# Sync later: wandb sync wandb/offline-run-*
+```
+
+**Documentation:**
+- **[docs/TRACKING_GUIDE.md](docs/TRACKING_GUIDE.md)** - Complete tracking guide
+- **[research/EXPERIMENT_REGISTRY.md](research/EXPERIMENT_REGISTRY.md)** - All experiments index
+
+---
+
+## 📊 Research Documentation
+
+### Automated Tracking (W&B)
+- Real-time metrics and visualizations
+- Configuration management
+- Run comparisons
+- Artifact storage
+
+### Human Research Records
+- **[research/EXPERIMENT_REGISTRY.md](research/EXPERIMENT_REGISTRY.md)** - Experiment index with W&B links
+- **[research/RESEARCH_LOG.md](research/RESEARCH_LOG.md)** - Chronological research diary
+- **[research/LITERATURE_NOTES.md](research/LITERATURE_NOTES.md)** - Paper notes and references
+- **[research/experiments/](research/experiments/)** - Individual experiment records
+
+**Experiment Naming:** `MP-{METHOD}-{NUMBER}`
+- Example: `MP-VQ-001`, `MP-KL-001`, `MP-LDM-001`
 
 ---
 

@@ -6,6 +6,7 @@ Implements training loop with:
 - Early stopping (patience=5)
 - Checkpoint saving
 - TensorBoard logging
+- W&B experiment tracking
 - Resume training support
 """
 
@@ -21,6 +22,16 @@ import numpy as np
 
 from .model import ConvolutionalAutoencoder
 from .loss import CAELoss, compute_reconstruction_metrics
+
+# Import experiment tracker (graceful degradation if not available)
+try:
+    import sys
+    project_root = Path(__file__).parent.parent.parent
+    if str(project_root) not in sys.path:
+        sys.path.insert(0, str(project_root))
+    from utils.experiment_tracker import ExperimentTracker
+except ImportError:
+    ExperimentTracker = None
 
 logger = logging.getLogger("models.cae.trainer")
 
@@ -117,7 +128,11 @@ class CAETrainer:
         learning_rate: float = 0.001,
         max_epochs: int = 500,
         patience: int = 5,
-        save_frequency: int = 10
+        save_frequency: int = 10,
+        enable_tracking: bool = True,
+        wandb_project: str = "mixed-pixel-detection",
+        wandb_mode: str = "online",
+        config: Optional[Dict] = None
     ):
         """
         Initialize trainer.
@@ -131,6 +146,10 @@ class CAETrainer:
             max_epochs: Maximum training epochs (paper: 500).
             patience: Early stopping patience (paper: 5).
             save_frequency: Save checkpoint every N epochs.
+            enable_tracking: Enable W&B experiment tracking.
+            wandb_project: W&B project name.
+            wandb_mode: W&B mode ('online', 'offline', 'disabled').
+            config: Configuration dictionary for tracking.
         """
         self.model = model.to(device)
         self.device = device
@@ -141,6 +160,25 @@ class CAETrainer:
         self.max_epochs = max_epochs
         self.patience = patience
         self.save_frequency = save_frequency
+        
+        # Experiment tracker
+        self.tracker = None
+        if enable_tracking and ExperimentTracker is not None:
+            experiment_name = config.get('experiment', {}).get('name', 'cae_experiment') if config else 'cae_experiment'
+            self.tracker = ExperimentTracker(
+                project=wandb_project,
+                name=experiment_name,
+                config=config or {
+                    'model': {'type': 'cae'},
+                    'training': {
+                        'learning_rate': learning_rate,
+                        'max_epochs': max_epochs,
+                        'patience': patience
+                    }
+                },
+                mode=wandb_mode,
+                tags=['cae', 'baseline']
+            )
         
         # Loss function (MSE)
         self.criterion = CAELoss()
@@ -312,6 +350,17 @@ class CAETrainer:
         logger.info(f"Validation batches: {len(val_loader)}")
         logger.info("")
         
+        # Log experiment metadata to W&B
+        if self.tracker:
+            self.tracker.log_git_info()
+            self.tracker.log_dataset_info(
+                name='thermal_dataset',
+                train_samples=len(train_loader.dataset),
+                val_samples=len(val_loader.dataset),
+                split_ratio=0.8  # Default from paper
+            )
+            self.tracker.log_model_info(self.model)
+        
         start_time = time.time()
         
         try:
@@ -346,6 +395,22 @@ class CAETrainer:
                     self.writer.add_scalar('Metrics/PSNR', val_metrics['psnr'], epoch + 1)
                     self.writer.add_scalar('Metrics/MAE', val_metrics['mae'], epoch + 1)
                 
+                # W&B logging
+                if self.tracker:
+                    metrics = {
+                        'epoch': epoch + 1,
+                        'train/loss': train_metrics['loss'],
+                        'train/recon_loss': train_metrics['reconstruction_loss'],
+                        'val/loss': val_metrics['loss'],
+                        'val/recon_loss': val_metrics['reconstruction_loss'],
+                        'val/mse': val_metrics['mse'],
+                        'val/mae': val_metrics['mae'],
+                        'val/psnr': val_metrics['psnr'],
+                        'epoch_time': epoch_time,
+                        'learning_rate': self.learning_rate
+                    }
+                    self.tracker.log_metrics(metrics, step=epoch + 1)
+                
                 # Save best model
                 if val_metrics['loss'] < self.best_val_loss:
                     self.best_val_loss = val_metrics['loss']
@@ -353,6 +418,13 @@ class CAETrainer:
                         k: v.cpu().clone() for k, v in self.model.state_dict().items()
                     }
                     logger.info(f"[BEST] New best model (val_loss: {self.best_val_loss:.6f})")
+                    
+                    # Log best model update to W&B
+                    if self.tracker:
+                        self.tracker.log_metrics({
+                            'best_val_loss': self.best_val_loss,
+                            'best_epoch': epoch + 1
+                        }, step=epoch + 1)
                 
                 # Save checkpoint periodically
                 if (epoch + 1) % self.save_frequency == 0:
@@ -362,10 +434,14 @@ class CAETrainer:
                 # Early stopping check
                 if self.early_stopping(val_metrics['loss'], epoch + 1):
                     logger.info(f"Early stopping at epoch {epoch + 1}")
+                    if self.tracker:
+                        self.tracker.log_metrics({'early_stopped': True}, step=epoch + 1)
                     break
         
         except KeyboardInterrupt:
             logger.warning("Training interrupted by user")
+            if self.tracker:
+                self.tracker.finish(exit_code=1)
         
         # Training complete
         total_time = time.time() - start_time
@@ -390,6 +466,15 @@ class CAETrainer:
         # Close TensorBoard
         if self.writer:
             self.writer.close()
+        
+        # Log final summary to W&B
+        if self.tracker:
+            self.tracker.log_metrics({
+                'summary/total_time_minutes': total_time / 60,
+                'summary/epochs_completed': self.current_epoch,
+                'summary/best_val_loss': self.best_val_loss
+            })
+            self.tracker.finish(exit_code=0)
         
         return {
             'epochs_trained': self.current_epoch,

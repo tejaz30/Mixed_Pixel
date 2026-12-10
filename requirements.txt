@@ -31,7 +31,7 @@ tensorboard>=2.13.0               # Training visualization (optional)
 
 # pytorch-lightning>=2.0.0        # High-level training framework (optional)
 # lpips>=0.1.4                    # Perceptual loss metrics (optional)
-# wandb>=0.15.0                   # Weights & Biases logging (optional)
+wandb>=0.16.0                     # Weights & Biases experiment tracking
 
 # Development & Testing
 # pytest>=7.4.0                   # Unit testing framework
