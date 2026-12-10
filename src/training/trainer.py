@@ -346,6 +346,11 @@ class Trainer:
                     reconstruction, vq_outputs = self.model(images)
                     losses = self.criterion(reconstruction, images, vq_outputs)
             
+            # Ensure all losses are scalars (mean across GPUs if using DataParallel)
+            for key in losses:
+                if torch.is_tensor(losses[key]) and losses[key].dim() > 0:
+                    losses[key] = losses[key].mean()
+            
             # Backward pass with gradient scaling
             self.optimizer.zero_grad()
             if self.use_amp:
