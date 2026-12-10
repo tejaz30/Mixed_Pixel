@@ -537,12 +537,12 @@ class Trainer:
         # Log experiment metadata to W&B
         if self.tracker:
             self.tracker.log_git_info()
-            self.tracker.log_dataset_info(
-                name=self.config['data'].get('dataset_name', 'thermal_dataset'),
-                train_samples=len(self.train_loader.dataset),
-                val_samples=len(self.val_loader.dataset),
-                split_ratio=self.config['data'].get('train_ratio', 0.8)
-            )
+            self.tracker.log_dataset_info({
+                'name': self.config['data'].get('dataset_name', 'thermal_dataset'),
+                'train_samples': len(self.train_loader.dataset),
+                'val_samples': len(self.val_loader.dataset),
+                'split_ratio': self.config['data'].get('train_ratio', 0.8)
+            })
             self.tracker.log_model_info(self.model)
         
         start_time = time.time()
