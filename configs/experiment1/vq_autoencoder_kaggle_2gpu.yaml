@@ -54,8 +54,8 @@ training:
   lr_scheduler:
     enabled: true  # ENABLED to prevent late-stage NaN
     type: "reduce_on_plateau"
-    patience: 3  # REDUCED from 5 for faster LR reduction (same as KL)
-    factor: 0.5
+    patience: 5  # Increased patience for smoother training (avoid spike)
+    factor: 0.75  # Gentler reduction (25% instead of 50%)
   
   # Early stopping
   early_stopping:
