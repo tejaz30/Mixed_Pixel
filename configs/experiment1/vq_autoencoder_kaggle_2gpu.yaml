@@ -52,10 +52,10 @@ training:
   
   # Learning rate schedule
   lr_scheduler:
-    enabled: true  # ENABLED to prevent late-stage NaN
+    enabled: false  # Disabled - following base paper methodology (fixed LR)
     type: "reduce_on_plateau"
-    patience: 5  # Increased patience for smoother training (avoid spike)
-    factor: 0.75  # Gentler reduction (25% instead of 50%)
+    patience: 5
+    factor: 0.75
   
   # Early stopping
   early_stopping:
