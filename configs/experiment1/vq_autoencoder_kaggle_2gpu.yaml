@@ -60,8 +60,8 @@ training:
   # Early stopping
   early_stopping:
     enabled: true
-    patience: 10  # Increased patience for longer runs
-    min_delta: 1.0e-6
+    patience: 5  # Reduced from 10 - stops when truly converged
+    min_delta: 1.0e-4  # Increased from 1e-6 - requires meaningful improvement
     monitor: "val_loss"
   
   # Checkpointing
