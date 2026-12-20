@@ -765,28 +765,21 @@ class Trainer:
                     print(f"      Preparing: {ckpt_file.name}")
             
             # Create dataset metadata
-            # Handle both formats: "username/dataset-name" or just "dataset-name"
-            if '/' in self._kaggle_dataset_name:
-                # Already has username prefix
-                dataset_id = self._kaggle_dataset_name
-            else:
-                # Add username prefix
-                dataset_id = f"{self._kaggle_username}/{self._kaggle_dataset_name}"
-            
-            # Extract just the dataset name for the title
-            dataset_name_only = dataset_id.split('/')[-1]
+            # The 'id' field should just be the dataset name without username prefix
+            # Kaggle CLI handles adding the username automatically
+            dataset_name_only = self._kaggle_dataset_name.split('/')[-1]
             
             metadata = {
-                "title": f"Mixed Pixels {dataset_name_only.upper().replace('-', ' ')}",
-                "id": dataset_id,
+                "title": f"Mixed Pixels {self.config['model']['type'].upper()} Checkpoints",
+                "id": dataset_name_only,  # Just the name, no username
                 "licenses": [{"name": "CC0-1.0"}]
             }
             
             with open(dataset_dir / "dataset-metadata.json", "w") as f:
                 json.dump(metadata, f)
             
-            # Check if dataset exists (use the properly formatted dataset_id)
-            check_cmd = f"kaggle datasets status {dataset_id}"
+            # Check if dataset exists
+            check_cmd = f"kaggle datasets status {self._kaggle_dataset_name}"
             result = subprocess.run(check_cmd, shell=True, capture_output=True, text=True)
             
             if result.returncode == 0:
@@ -802,11 +795,10 @@ class Trainer:
                 create_cmd = f"kaggle datasets create -p {dataset_dir}"
                 result = subprocess.run(create_cmd, shell=True, capture_output=True, text=True)
                 if result.returncode == 0:
-                    print(f"    📤 Created Kaggle Dataset: {dataset_id}")
+                    print(f"    📤 Created Kaggle Dataset: {self._kaggle_dataset_name}")
                 else:
                     print(f"    ⚠️  Dataset creation failed: {result.stderr}")
                     print(f"    ⚠️  Username detected as: {self._kaggle_username}")
-                    print(f"    ⚠️  Dataset ID attempted: {dataset_id}")
                     print(f"    ⚠️  Checkpoints saved locally at: {checkpoint_path}")
             
             # Cleanup
