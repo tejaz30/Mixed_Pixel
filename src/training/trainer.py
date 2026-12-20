@@ -765,18 +765,21 @@ class Trainer:
                     print(f"      Preparing: {ckpt_file.name}")
             
             # Create dataset metadata
-            # The 'id' field should just be the dataset name without username prefix
-            # Kaggle CLI handles adding the username automatically
+            # Kaggle requires 'id' in format 'username/dataset-name'
+            # Extract just dataset name, then add username
             dataset_name_only = self._kaggle_dataset_name.split('/')[-1]
             
             metadata = {
                 "title": f"Mixed Pixels {self.config['model']['type'].upper()} Checkpoints",
-                "id": dataset_name_only,  # Just the name, no username
+                "id": f"{self._kaggle_username}/{dataset_name_only}",
                 "licenses": [{"name": "CC0-1.0"}]
             }
             
+            # Debug: print what we're creating
+            print(f"      Dataset metadata id: {metadata['id']}")
+            
             with open(dataset_dir / "dataset-metadata.json", "w") as f:
-                json.dump(metadata, f)
+                json.dump(metadata, f, indent=2)
             
             # Check if dataset exists
             check_cmd = f"kaggle datasets status {self._kaggle_dataset_name}"
